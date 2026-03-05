@@ -1,0 +1,4 @@
+[workspace]
+resolver = "2"
+members = ["torque-common", "torque-ebpf", "torque"]
+default-members = ["torque-common", "torque"]

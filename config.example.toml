@@ -1,0 +1,11 @@
+[[rules]]
+bind_port = 8080
+target_addr = "10.0.0.2"
+target_port = 80
+protocol = "tcp"
+
+[[rules]]
+bind_port = 53
+target_addr = "10.0.0.3"
+target_port = 53
+protocol = "both"

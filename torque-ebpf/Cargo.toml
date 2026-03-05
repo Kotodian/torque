@@ -1,0 +1,14 @@
+[package]
+name = "torque-ebpf"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "torque-xdp"
+path = "src/main.rs"
+
+[dependencies]
+torque-common = { path = "../torque-common" }
+aya-ebpf = "0.1.1"
+aya-log-ebpf = "0.1.0"
+
