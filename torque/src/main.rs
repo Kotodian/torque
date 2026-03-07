@@ -89,6 +89,10 @@ struct RunArgs {
     #[arg(long)]
     skb_mode: bool,
 
+    /// Use legacy XDP_TX mode (for veth testing).
+    #[arg(long)]
+    xdp_mode: bool,
+
     /// Second interface for TC BPF redirect mode.
     #[arg(long)]
     redirect_iface: Option<String>,
@@ -252,9 +256,12 @@ async fn cmd_run(args: RunArgs) -> Result<()> {
             "Redirect mode (TC BPF): {} <-> {}",
             args.iface, redirect_iface
         );
-    } else {
-        info!("Attaching XDP to {}...", args.iface);
+    } else if args.xdp_mode {
+        info!("Attaching XDP to {} (legacy mode)...", args.iface);
         loader::attach_xdp(&mut ebpf, &args.iface, args.skb_mode)?;
+    } else {
+        info!("Attaching TC to {} (single-interface mode)...", args.iface);
+        loader::attach_tc_single(&mut ebpf, &args.iface)?;
     }
 
     // Wrap in Arc<Mutex> for sharing between main loop and mgmt server

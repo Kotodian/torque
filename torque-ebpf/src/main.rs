@@ -261,15 +261,42 @@ fn process_packet(ctx: &XdpContext) -> Result<u32, ()> {
             unsafe { (*udph_mut).dst_port = new_dst_port_net };
         }
 
-        // Record reverse NAT entry so return traffic can be un-DNATed.
-        // Key: (target_addr:target_port → client_addr:client_port)
-        // Value: (original_dst_addr:original_dst_port) to restore on return
+        // SNAT: rewrite src from client to local IP (= original dst before DNAT)
+        // so the target replies to us instead of directly to the client.
+        let snat_addr = dst_addr;
+
+        let iph_mut = unsafe { ptr_at_mut::<Ipv4Hdr>(ctx, ETH_HDR_LEN) }.ok_or(())?;
+        let old_ip_check = unsafe { (*iph_mut).check };
+        let new_ip_check = csum_update_u32(old_ip_check, src_addr, snat_addr);
+        unsafe {
+            (*iph_mut).src_addr = snat_addr;
+            (*iph_mut).check = new_ip_check;
+        }
+
+        // Update L4 checksum for src_addr change (pseudo-header)
+        if protocol == IPPROTO_TCP {
+            let tcph_mut = unsafe { ptr_at_mut::<TcpHdr>(ctx, l4_offset) }.ok_or(())?;
+            let old_check = unsafe { (*tcph_mut).check };
+            let new_check = csum_update_u32(old_check, src_addr, snat_addr);
+            unsafe { (*tcph_mut).check = new_check };
+        } else {
+            let udph_mut = unsafe { ptr_at_mut::<UdpHdr>(ctx, l4_offset) }.ok_or(())?;
+            let old_check = unsafe { (*udph_mut).check };
+            if old_check != 0 {
+                let new_check = csum_update_u32(old_check, src_addr, snat_addr);
+                unsafe { (*udph_mut).check = new_check };
+            }
+        }
+
+        // Record reverse NAT entry so return traffic can be un-NAT'd.
+        // Key: (target_addr:target_port → snat_addr:client_port)
+        // Value: original dst (for un-DNAT) + original src (for un-SNAT)
         let nat_key = NatKey {
             src_addr: new_dst_addr,
             src_port: target.target_port,
             protocol,
             _pad: 0,
-            dst_addr: src_addr,
+            dst_addr: snat_addr,
             dst_port: src_port,
             _pad2: [0; 2],
         };
@@ -277,6 +304,9 @@ fn process_packet(ctx: &XdpContext) -> Result<u32, ()> {
             original_dst_addr: dst_addr,
             original_dst_port: dst_port,
             _pad: [0; 2],
+            original_src_addr: src_addr,
+            original_src_port: src_port,
+            _pad2: [0; 2],
         };
         let _ = NAT_TABLE.insert(&nat_key, &nat_val, 0);
 
@@ -307,9 +337,8 @@ fn process_packet(ctx: &XdpContext) -> Result<u32, ()> {
         let orig_dst_addr = nat_val.original_dst_addr;
         let orig_dst_port_net = u16::to_be(nat_val.original_dst_port);
 
+        // Un-DNAT: restore source address/port to original destination (pre-DNAT)
         let iph_mut = unsafe { ptr_at_mut::<Ipv4Hdr>(ctx, ETH_HDR_LEN) }.ok_or(())?;
-
-        // Restore the source address to the original destination (pre-DNAT)
         let old_ip_check = unsafe { (*iph_mut).check };
         let new_ip_check = csum_update_u32(old_ip_check, src_addr, orig_dst_addr);
         unsafe {
@@ -317,7 +346,6 @@ fn process_packet(ctx: &XdpContext) -> Result<u32, ()> {
             (*iph_mut).check = new_ip_check;
         }
 
-        // Restore L4 source port and update checksum
         if protocol == IPPROTO_TCP {
             let tcph_mut = unsafe { ptr_at_mut::<TcpHdr>(ctx, l4_offset) }.ok_or(())?;
             let old_check = unsafe { (*tcph_mut).check };
@@ -336,6 +364,38 @@ fn process_packet(ctx: &XdpContext) -> Result<u32, ()> {
                 unsafe { (*udph_mut).check = c2 };
             }
             unsafe { (*udph_mut).src_port = orig_dst_port_net };
+        }
+
+        // Un-SNAT: restore destination address/port to original client (pre-SNAT)
+        let orig_src_addr = nat_val.original_src_addr;
+        let orig_src_port_net = u16::to_be(nat_val.original_src_port);
+
+        let iph_mut = unsafe { ptr_at_mut::<Ipv4Hdr>(ctx, ETH_HDR_LEN) }.ok_or(())?;
+        let old_ip_check = unsafe { (*iph_mut).check };
+        let new_ip_check = csum_update_u32(old_ip_check, dst_addr, orig_src_addr);
+        unsafe {
+            (*iph_mut).dst_addr = orig_src_addr;
+            (*iph_mut).check = new_ip_check;
+        }
+
+        if protocol == IPPROTO_TCP {
+            let tcph_mut = unsafe { ptr_at_mut::<TcpHdr>(ctx, l4_offset) }.ok_or(())?;
+            let old_check = unsafe { (*tcph_mut).check };
+            let c1 = csum_update_u32(old_check, dst_addr, orig_src_addr);
+            let c2 = csum_update(c1, dst_port_net, orig_src_port_net);
+            unsafe {
+                (*tcph_mut).dst_port = orig_src_port_net;
+                (*tcph_mut).check = c2;
+            }
+        } else {
+            let udph_mut = unsafe { ptr_at_mut::<UdpHdr>(ctx, l4_offset) }.ok_or(())?;
+            let old_check = unsafe { (*udph_mut).check };
+            if old_check != 0 {
+                let c1 = csum_update_u32(old_check, dst_addr, orig_src_addr);
+                let c2 = csum_update(c1, dst_port_net, orig_src_port_net);
+                unsafe { (*udph_mut).check = c2 };
+            }
+            unsafe { (*udph_mut).dst_port = orig_src_port_net };
         }
 
         return finalize_packet(ctx);
@@ -465,16 +525,13 @@ fn process_tc_packet(ctx: &mut TcContext) -> Result<i32, ()> {
         // Write new dst_addr
         ctx.store(ETH_HDR_LEN + 16, &new_dst_addr, 0).map_err(|_| ())?;
 
-        // L4 checksum + port rewrite
+        // L4 checksum + port rewrite (DNAT)
         if protocol == IPPROTO_TCP {
             let l4_csum_off = l4_offset + 16; // TCP checksum offset
-            // Pseudo-header: dst_addr changed
             ctx.l4_csum_replace(l4_csum_off, dst_addr as u64, new_dst_addr as u64, 0x10 | 4)
                 .map_err(|_| ())?;
-            // Port changed
             ctx.l4_csum_replace(l4_csum_off, dst_port_net as u64, new_dst_port_net as u64, 2)
                 .map_err(|_| ())?;
-            // Write new dst_port
             ctx.store(l4_offset + 2, &new_dst_port_net, 0).map_err(|_| ())?;
         } else {
             let l4_csum_off = l4_offset + 6; // UDP checksum offset
@@ -489,8 +546,31 @@ fn process_tc_packet(ctx: &mut TcContext) -> Result<i32, ()> {
                         .map_err(|_| ())?;
                 }
             }
-            // Write new dst_port
             ctx.store(l4_offset + 2, &new_dst_port_net, 0).map_err(|_| ())?;
+        }
+
+        // SNAT: rewrite src from client to local IP (= original dst before DNAT)
+        let snat_addr = dst_addr;
+        ctx.l3_csum_replace(ip_csum_off, src_addr as u64, snat_addr as u64, 4)
+            .map_err(|_| ())?;
+        ctx.store(ETH_HDR_LEN + 12, &snat_addr, 0).map_err(|_| ())?;
+
+        // L4 checksum for src_addr change (SNAT pseudo-header)
+        if protocol == IPPROTO_TCP {
+            let l4_csum_off = l4_offset + 16;
+            ctx.l4_csum_replace(l4_csum_off, src_addr as u64, snat_addr as u64, 0x10 | 4)
+                .map_err(|_| ())?;
+        } else {
+            let l4_csum_off = l4_offset + 6;
+            let check_data = ctx.data();
+            let check_end = ctx.data_end();
+            if check_data + l4_csum_off + 2 <= check_end {
+                let old_check = unsafe { *((check_data + l4_csum_off) as *const u16) };
+                if old_check != 0 {
+                    ctx.l4_csum_replace(l4_csum_off, src_addr as u64, snat_addr as u64, 0x10 | 4)
+                        .map_err(|_| ())?;
+                }
+            }
         }
 
         // Insert reverse NAT entry
@@ -499,7 +579,7 @@ fn process_tc_packet(ctx: &mut TcContext) -> Result<i32, ()> {
             src_port: target.target_port,
             protocol,
             _pad: 0,
-            dst_addr: src_addr,
+            dst_addr: snat_addr,
             dst_port: src_port,
             _pad2: [0; 2],
         };
@@ -507,6 +587,9 @@ fn process_tc_packet(ctx: &mut TcContext) -> Result<i32, ()> {
             original_dst_addr: dst_addr,
             original_dst_port: dst_port,
             _pad: [0; 2],
+            original_src_addr: src_addr,
+            original_src_port: src_port,
+            _pad2: [0; 2],
         };
         let _ = NAT_TABLE.insert(&nat_key, &nat_val, 0);
 
@@ -538,14 +621,12 @@ fn process_tc_packet(ctx: &mut TcContext) -> Result<i32, ()> {
         let orig_dst_addr = nat_val.original_dst_addr;
         let orig_dst_port_net = u16::to_be(nat_val.original_dst_port);
 
-        // IP checksum: update for src_addr change
+        // Un-DNAT: restore source address/port to original destination
         let ip_csum_off = ETH_HDR_LEN + 10;
         ctx.l3_csum_replace(ip_csum_off, src_addr as u64, orig_dst_addr as u64, 4)
             .map_err(|_| ())?;
-        // Write new src_addr
         ctx.store(ETH_HDR_LEN + 12, &orig_dst_addr, 0).map_err(|_| ())?;
 
-        // L4 checksum + port rewrite
         if protocol == IPPROTO_TCP {
             let l4_csum_off = l4_offset + 16;
             ctx.l4_csum_replace(l4_csum_off, src_addr as u64, orig_dst_addr as u64, 0x10 | 4)
@@ -567,6 +648,37 @@ fn process_tc_packet(ctx: &mut TcContext) -> Result<i32, ()> {
                 }
             }
             ctx.store(l4_offset, &orig_dst_port_net, 0).map_err(|_| ())?;
+        }
+
+        // Un-SNAT: restore destination address/port to original client
+        let orig_src_addr = nat_val.original_src_addr;
+        let orig_src_port_net = u16::to_be(nat_val.original_src_port);
+
+        ctx.l3_csum_replace(ip_csum_off, dst_addr as u64, orig_src_addr as u64, 4)
+            .map_err(|_| ())?;
+        ctx.store(ETH_HDR_LEN + 16, &orig_src_addr, 0).map_err(|_| ())?;
+
+        if protocol == IPPROTO_TCP {
+            let l4_csum_off = l4_offset + 16;
+            ctx.l4_csum_replace(l4_csum_off, dst_addr as u64, orig_src_addr as u64, 0x10 | 4)
+                .map_err(|_| ())?;
+            ctx.l4_csum_replace(l4_csum_off, dst_port_net as u64, orig_src_port_net as u64, 2)
+                .map_err(|_| ())?;
+            ctx.store(l4_offset + 2, &orig_src_port_net, 0).map_err(|_| ())?;
+        } else {
+            let l4_csum_off = l4_offset + 6;
+            let check_data = ctx.data();
+            let check_end = ctx.data_end();
+            if check_data + l4_csum_off + 2 <= check_end {
+                let old_check = unsafe { *((check_data + l4_csum_off) as *const u16) };
+                if old_check != 0 {
+                    ctx.l4_csum_replace(l4_csum_off, dst_addr as u64, orig_src_addr as u64, 0x10 | 4)
+                        .map_err(|_| ())?;
+                    ctx.l4_csum_replace(l4_csum_off, dst_port_net as u64, orig_src_port_net as u64, 2)
+                        .map_err(|_| ())?;
+                }
+            }
+            ctx.store(l4_offset + 2, &orig_src_port_net, 0).map_err(|_| ())?;
         }
 
         let ret = unsafe { bpf_redirect_neigh(peer_ifidx, core::ptr::null_mut(), 0, 0) };

@@ -72,11 +72,12 @@ pub struct NatKey {
     pub _pad2: [u8; 2],
 }
 
-/// Value for reverse NAT: the original destination before DNAT was applied.
+/// Value for reverse NAT: the original destination and source before NAT.
 ///
-/// On the reverse path, the XDP program rewrites the packet's source
-/// address/port back to these values so the client sees replies from
-/// the expected endpoint.
+/// On the reverse path, the program rewrites the packet's source
+/// address/port back to original_dst (un-DNAT) and destination
+/// address/port back to original_src (un-SNAT) so the client sees
+/// replies from the expected endpoint.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NatValue {
@@ -86,6 +87,12 @@ pub struct NatValue {
     pub original_dst_port: u16,
     /// Padding.
     pub _pad: [u8; 2],
+    /// Original source IPv4 address before SNAT (network byte order).
+    pub original_src_addr: u32,
+    /// Original source port before SNAT (host byte order).
+    pub original_src_port: u16,
+    /// Padding.
+    pub _pad2: [u8; 2],
 }
 
 /// Per-rule traffic statistics.

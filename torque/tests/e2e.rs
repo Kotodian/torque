@@ -171,7 +171,7 @@ impl TorqueProc {
     fn start_skb_with_sock(iface: &str, rules: &[&str], sock: Option<&str>) -> Self {
         let binary = env!("CARGO_BIN_EXE_torque");
         let mut cmd = Command::new(binary);
-        cmd.args(["run", "--iface", iface, "--skb-mode"]);
+        cmd.args(["run", "--iface", iface, "--xdp-mode", "--skb-mode"]);
         for rule in rules {
             cmd.args(["--rule", rule]);
         }

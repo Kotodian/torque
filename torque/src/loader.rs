@@ -140,6 +140,28 @@ pub fn attach_tc(ebpf: &mut Ebpf, iface: &str) -> Result<()> {
     Ok(())
 }
 
+/// Attach TC classifier for single-interface mode with self-redirect.
+///
+/// Maps the interface's ifindex to itself in PEER_IFINDEX so that
+/// `bpf_redirect_neigh()` sends packets back out the same interface
+/// after FIB lookup + L2 resolution. This preserves GSO/TSO for
+/// full TCP throughput.
+pub fn attach_tc_single(ebpf: &mut Ebpf, iface: &str) -> Result<()> {
+    attach_tc(ebpf, iface)?;
+    let ifidx = get_ifindex(iface)?;
+    let mut peer_map: HashMap<_, u32, u32> =
+        HashMap::try_from(ebpf.map_mut("PEER_IFINDEX").unwrap())
+            .context("failed to get PEER_IFINDEX map")?;
+    peer_map
+        .insert(ifidx, ifidx, 0)
+        .context("failed to insert self-redirect entry")?;
+    info!(
+        "TC single-interface mode: {} (ifidx {} → self)",
+        iface, ifidx
+    );
+    Ok(())
+}
+
 /// Attach TC classifier to the second interface (already loaded).
 pub fn attach_tc_second(ebpf: &mut Ebpf, iface: &str) -> Result<()> {
     let _ = tc::qdisc_add_clsact(iface);
