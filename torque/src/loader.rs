@@ -9,6 +9,7 @@
 use std::ffi::CString;
 
 use anyhow::{Context, Result};
+use aya::maps::PerCpuHashMap;
 use aya::{
     maps::HashMap,
     programs::{
@@ -17,7 +18,6 @@ use aya::{
     },
     Ebpf,
 };
-use aya::maps::PerCpuHashMap;
 use log::info;
 use torque_common::{ForwardKey, ForwardTarget, RuleStats};
 
@@ -140,28 +140,6 @@ pub fn attach_tc(ebpf: &mut Ebpf, iface: &str) -> Result<()> {
     Ok(())
 }
 
-/// Attach TC classifier for single-interface mode with self-redirect.
-///
-/// Maps the interface's ifindex to itself in PEER_IFINDEX so that
-/// `bpf_redirect_neigh()` sends packets back out the same interface
-/// after FIB lookup + L2 resolution. This preserves GSO/TSO for
-/// full TCP throughput.
-pub fn attach_tc_single(ebpf: &mut Ebpf, iface: &str) -> Result<()> {
-    attach_tc(ebpf, iface)?;
-    let ifidx = get_ifindex(iface)?;
-    let mut peer_map: HashMap<_, u32, u32> =
-        HashMap::try_from(ebpf.map_mut("PEER_IFINDEX").unwrap())
-            .context("failed to get PEER_IFINDEX map")?;
-    peer_map
-        .insert(ifidx, ifidx, 0)
-        .context("failed to insert self-redirect entry")?;
-    info!(
-        "TC single-interface mode: {} (ifidx {} → self)",
-        iface, ifidx
-    );
-    Ok(())
-}
-
 /// Attach TC classifier to the second interface (already loaded).
 pub fn attach_tc_second(ebpf: &mut Ebpf, iface: &str) -> Result<()> {
     let _ = tc::qdisc_add_clsact(iface);
@@ -230,8 +208,7 @@ pub fn list_rules(ebpf: &Ebpf) -> Result<Vec<RuleInfo>> {
         } else {
             std::net::Ipv4Addr::from(u32::from_be(key.bind_addr)).to_string()
         };
-        let target_addr =
-            std::net::Ipv4Addr::from(u32::from_be(target.target_addr)).to_string();
+        let target_addr = std::net::Ipv4Addr::from(u32::from_be(target.target_addr)).to_string();
         let protocol = match key.protocol {
             6 => "tcp",
             17 => "udp",
@@ -332,4 +309,3 @@ fn get_ifindex(iface: &str) -> Result<u32> {
     }
     Ok(idx)
 }
-

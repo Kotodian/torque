@@ -89,10 +89,6 @@ struct RunArgs {
     #[arg(long)]
     skb_mode: bool,
 
-    /// Use legacy XDP_TX mode (for veth testing).
-    #[arg(long)]
-    xdp_mode: bool,
-
     /// Second interface for TC BPF redirect mode.
     #[arg(long)]
     redirect_iface: Option<String>,
@@ -126,14 +122,12 @@ async fn main() -> Result<()> {
             Ok(())
         }
         Commands::Add { rule, sock } => {
-            let resp =
-                mgmt::send_request(&sock.sock, &mgmt::Request::Add { rule }).await?;
+            let resp = mgmt::send_request(&sock.sock, &mgmt::Request::Add { rule }).await?;
             mgmt::print_response(&resp);
             Ok(())
         }
         Commands::Del { rule, sock } => {
-            let resp =
-                mgmt::send_request(&sock.sock, &mgmt::Request::Delete { rule }).await?;
+            let resp = mgmt::send_request(&sock.sock, &mgmt::Request::Delete { rule }).await?;
             mgmt::print_response(&resp);
             Ok(())
         }
@@ -256,12 +250,9 @@ async fn cmd_run(args: RunArgs) -> Result<()> {
             "Redirect mode (TC BPF): {} <-> {}",
             args.iface, redirect_iface
         );
-    } else if args.xdp_mode {
-        info!("Attaching XDP to {} (legacy mode)...", args.iface);
-        loader::attach_xdp(&mut ebpf, &args.iface, args.skb_mode)?;
     } else {
-        info!("Attaching TC to {} (single-interface mode)...", args.iface);
-        loader::attach_tc_single(&mut ebpf, &args.iface)?;
+        info!("Attaching XDP to {}...", args.iface);
+        loader::attach_xdp(&mut ebpf, &args.iface, args.skb_mode)?;
     }
 
     // Wrap in Arc<Mutex> for sharing between main loop and mgmt server

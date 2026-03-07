@@ -109,9 +109,7 @@ pub fn parse_command(input: &str) -> Option<CtlCommand> {
     match cmd {
         "show" | "list" | "ls" => Some(CtlCommand::Show),
         "add" if !rest.is_empty() => Some(CtlCommand::Add(rest.to_string())),
-        "del" | "delete" | "rm" if !rest.is_empty() => {
-            Some(CtlCommand::Delete(rest.to_string()))
-        }
+        "del" | "delete" | "rm" if !rest.is_empty() => Some(CtlCommand::Delete(rest.to_string())),
         "add" | "del" | "delete" | "rm" => None,
         "help" | "?" => Some(CtlCommand::Help),
         "quit" | "exit" => Some(CtlCommand::Quit),
@@ -153,8 +151,7 @@ async fn handle_client(stream: UnixStream, ebpf: Arc<Mutex<Ebpf>>) -> Result<()>
     let mut line = String::new();
     reader.read_line(&mut line).await?;
 
-    let request: Request =
-        serde_json::from_str(line.trim()).context("invalid request JSON")?;
+    let request: Request = serde_json::from_str(line.trim()).context("invalid request JSON")?;
 
     let response = process_request(request, &ebpf);
     let mut json = serde_json::to_string(&response)?;
@@ -211,12 +208,9 @@ fn parse_and_run(rule_str: &str, ebpf: &Arc<Mutex<Ebpf>>, delete: bool) -> Resul
 
 /// Send a request to a running torque instance and return the response.
 pub async fn send_request(sock_path: &str, request: &Request) -> Result<Response> {
-    let stream = UnixStream::connect(sock_path).await.with_context(|| {
-        format!(
-            "failed to connect to {}. Is the daemon running?",
-            sock_path
-        )
-    })?;
+    let stream = UnixStream::connect(sock_path)
+        .await
+        .with_context(|| format!("failed to connect to {}. Is the daemon running?", sock_path))?;
 
     let (reader, mut writer) = stream.into_split();
 
@@ -302,16 +296,14 @@ pub async fn run_interactive(sock_path: &str) -> Result<()> {
                 Err(e) => println!("{}", t!("error_prefix", message = format!("{:#}", e))),
                 _ => {}
             },
-            CtlCommand::Add(rule) => {
-                match send_request(sock_path, &Request::Add { rule }).await {
-                    Ok(Response::Ok { action, count }) => println!("{}", format_ok(&action, count)),
-                    Ok(Response::Error { message }) => {
-                        println!("{}", t!("error_prefix", message = message))
-                    }
-                    Err(e) => println!("{}", t!("error_prefix", message = format!("{:#}", e))),
-                    _ => {}
+            CtlCommand::Add(rule) => match send_request(sock_path, &Request::Add { rule }).await {
+                Ok(Response::Ok { action, count }) => println!("{}", format_ok(&action, count)),
+                Ok(Response::Error { message }) => {
+                    println!("{}", t!("error_prefix", message = message))
                 }
-            }
+                Err(e) => println!("{}", t!("error_prefix", message = format!("{:#}", e))),
+                _ => {}
+            },
             CtlCommand::Delete(rule) => {
                 match send_request(sock_path, &Request::Delete { rule }).await {
                     Ok(Response::Ok { action, count }) => println!("{}", format_ok(&action, count)),

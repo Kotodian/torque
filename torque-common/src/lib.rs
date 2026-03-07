@@ -72,12 +72,11 @@ pub struct NatKey {
     pub _pad2: [u8; 2],
 }
 
-/// Value for reverse NAT: the original destination and source before NAT.
+/// Value for reverse NAT: the original destination before DNAT was applied.
 ///
 /// On the reverse path, the program rewrites the packet's source
-/// address/port back to original_dst (un-DNAT) and destination
-/// address/port back to original_src (un-SNAT) so the client sees
-/// replies from the expected endpoint.
+/// address/port back to these values so the client sees replies from
+/// the expected endpoint.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NatValue {
@@ -87,12 +86,6 @@ pub struct NatValue {
     pub original_dst_port: u16,
     /// Padding.
     pub _pad: [u8; 2],
-    /// Original source IPv4 address before SNAT (network byte order).
-    pub original_src_addr: u32,
-    /// Original source port before SNAT (host byte order).
-    pub original_src_port: u16,
-    /// Padding.
-    pub _pad2: [u8; 2],
 }
 
 /// Per-rule traffic statistics.
@@ -289,15 +282,35 @@ mod tests {
 
     #[test]
     fn forward_key_equality() {
-        let a = ForwardKey { bind_addr: 0, bind_port: 80, protocol: 6, _pad: 0 };
-        let b = ForwardKey { bind_addr: 0, bind_port: 80, protocol: 6, _pad: 0 };
+        let a = ForwardKey {
+            bind_addr: 0,
+            bind_port: 80,
+            protocol: 6,
+            _pad: 0,
+        };
+        let b = ForwardKey {
+            bind_addr: 0,
+            bind_port: 80,
+            protocol: 6,
+            _pad: 0,
+        };
         assert_eq!(a, b);
     }
 
     #[test]
     fn forward_key_inequality_on_protocol() {
-        let tcp = ForwardKey { bind_addr: 0, bind_port: 80, protocol: 6, _pad: 0 };
-        let udp = ForwardKey { bind_addr: 0, bind_port: 80, protocol: 17, _pad: 0 };
+        let tcp = ForwardKey {
+            bind_addr: 0,
+            bind_port: 80,
+            protocol: 6,
+            _pad: 0,
+        };
+        let udp = ForwardKey {
+            bind_addr: 0,
+            bind_port: 80,
+            protocol: 17,
+            _pad: 0,
+        };
         assert_ne!(tcp, udp);
     }
 

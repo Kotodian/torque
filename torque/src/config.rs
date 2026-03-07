@@ -86,10 +86,7 @@ impl RuleConfig {
         };
         let bind_addr = u32::from(Ipv4Addr::from(bind_addr)).to_be();
 
-        let target_addr: Ipv4Addr = self
-            .target_addr
-            .parse()
-            .context("invalid target_addr")?;
+        let target_addr: Ipv4Addr = self.target_addr.parse().context("invalid target_addr")?;
         let target_addr = u32::from(target_addr).to_be();
 
         let protocols = match self.protocol.as_str() {
@@ -274,8 +271,10 @@ mod tests {
     #[test]
     fn rule_parse_protocol_tcp() {
         let r = RuleConfig {
-            bind_addr: None, bind_port: 80,
-            target_addr: "10.0.0.1".into(), target_port: 80,
+            bind_addr: None,
+            bind_port: 80,
+            target_addr: "10.0.0.1".into(),
+            target_port: 80,
             protocol: "tcp".into(),
         };
         assert_eq!(r.parse().unwrap().protocols, vec![6u8]);
@@ -284,8 +283,10 @@ mod tests {
     #[test]
     fn rule_parse_protocol_udp() {
         let r = RuleConfig {
-            bind_addr: None, bind_port: 53,
-            target_addr: "10.0.0.1".into(), target_port: 53,
+            bind_addr: None,
+            bind_port: 53,
+            target_addr: "10.0.0.1".into(),
+            target_port: 53,
             protocol: "udp".into(),
         };
         assert_eq!(r.parse().unwrap().protocols, vec![17u8]);
@@ -294,8 +295,10 @@ mod tests {
     #[test]
     fn rule_parse_protocol_both() {
         let r = RuleConfig {
-            bind_addr: None, bind_port: 53,
-            target_addr: "10.0.0.1".into(), target_port: 53,
+            bind_addr: None,
+            bind_port: 53,
+            target_addr: "10.0.0.1".into(),
+            target_port: 53,
             protocol: "both".into(),
         };
         assert_eq!(r.parse().unwrap().protocols, vec![6u8, 17u8]);
@@ -316,8 +319,10 @@ mod tests {
     #[test]
     fn rule_parse_err_invalid_target_addr() {
         let r = RuleConfig {
-            bind_addr: None, bind_port: 80,
-            target_addr: "not-an-ip".into(), target_port: 80,
+            bind_addr: None,
+            bind_port: 80,
+            target_addr: "not-an-ip".into(),
+            target_port: 80,
             protocol: "tcp".into(),
         };
         assert!(r.parse().is_err());
@@ -326,8 +331,10 @@ mod tests {
     #[test]
     fn rule_parse_err_unknown_protocol() {
         let r = RuleConfig {
-            bind_addr: None, bind_port: 80,
-            target_addr: "10.0.0.1".into(), target_port: 80,
+            bind_addr: None,
+            bind_port: 80,
+            target_addr: "10.0.0.1".into(),
+            target_port: 80,
             protocol: "sctp".into(),
         };
         assert!(r.parse().is_err());

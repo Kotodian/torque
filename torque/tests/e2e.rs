@@ -37,10 +37,7 @@ fn run(prog: &str, args: &[&str]) -> String {
         .unwrap_or_else(|e| panic!("failed to run {} {:?}: {}", prog, args, e));
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        panic!(
-            "{} {:?} failed ({}): {}",
-            prog, args, output.status, stderr
-        );
+        panic!("{} {:?} failed ({}): {}", prog, args, output.status, stderr);
     }
     String::from_utf8_lossy(&output.stdout).to_string()
 }
@@ -71,15 +68,19 @@ impl TestEnv {
         run(
             "ip",
             &[
-                "link", "add", &self.veth_xdp, "type", "veth", "peer", "name", &self.veth_peer,
+                "link",
+                "add",
+                &self.veth_xdp,
+                "type",
+                "veth",
+                "peer",
+                "name",
+                &self.veth_peer,
             ],
         );
 
         // Move peer into namespace
-        run(
-            "ip",
-            &["link", "set", &self.veth_peer, "netns", &self.ns],
-        );
+        run("ip", &["link", "set", &self.veth_peer, "netns", &self.ns]);
 
         // Configure default-namespace side (gateway)
         run(
@@ -120,7 +121,11 @@ impl TestEnv {
         run(
             "ip",
             &[
-                "netns", "exec", &self.ns, "sysctl", "-qw",
+                "netns",
+                "exec",
+                &self.ns,
+                "sysctl",
+                "-qw",
                 &format!("net.ipv4.conf.{}.accept_local=1", &self.veth_peer),
             ],
         );
@@ -128,7 +133,11 @@ impl TestEnv {
         run(
             "ip",
             &[
-                "netns", "exec", &self.ns, "sysctl", "-qw",
+                "netns",
+                "exec",
+                &self.ns,
+                "sysctl",
+                "-qw",
                 &format!("net.ipv4.conf.{}.rp_filter=0", &self.veth_peer),
             ],
         );
@@ -137,7 +146,9 @@ impl TestEnv {
     fn warmup_arp(&self) {
         // Ping gateway to populate ARP cache; ignore failure
         let _ = Command::new("ip")
-            .args(["netns", "exec", &self.ns, "ping", "-c", "1", "-W", "2", GATEWAY_IP])
+            .args([
+                "netns", "exec", &self.ns, "ping", "-c", "1", "-W", "2", GATEWAY_IP,
+            ])
             .output();
     }
 
@@ -151,9 +162,7 @@ impl TestEnv {
 impl Drop for TestEnv {
     fn drop(&mut self) {
         // Deleting the namespace also removes the veth pair
-        let _ = Command::new("ip")
-            .args(["netns", "del", &self.ns])
-            .output();
+        let _ = Command::new("ip").args(["netns", "del", &self.ns]).output();
     }
 }
 
@@ -171,7 +180,7 @@ impl TorqueProc {
     fn start_skb_with_sock(iface: &str, rules: &[&str], sock: Option<&str>) -> Self {
         let binary = env!("CARGO_BIN_EXE_torque");
         let mut cmd = Command::new(binary);
-        cmd.args(["run", "--iface", iface, "--xdp-mode", "--skb-mode"]);
+        cmd.args(["run", "--iface", iface, "--skb-mode"]);
         for rule in rules {
             cmd.args(["--rule", rule]);
         }
@@ -217,9 +226,7 @@ fn start_udp_server(env: &TestEnv, bind_ip: &str, port: u16, timeout: f64) -> Ch
         timeout, bind_ip, port
     );
     Command::new("ip")
-        .args([
-            "netns", "exec", &env.ns, "python3", "-c", &script,
-        ])
+        .args(["netns", "exec", &env.ns, "python3", "-c", &script])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -236,9 +243,7 @@ fn send_udp(env: &TestEnv, src_ip: &str, dst_ip: &str, dst_port: u16, payload: &
         src_ip, payload, dst_ip, dst_port
     );
     let output = Command::new("ip")
-        .args([
-            "netns", "exec", &env.ns, "python3", "-c", &script,
-        ])
+        .args(["netns", "exec", &env.ns, "python3", "-c", &script])
         .output()
         .expect("failed to send UDP");
     if !output.status.success() {
@@ -262,10 +267,10 @@ fn wait_server(child: Child) -> (ExitStatus, String) {
 struct TestEnvRedirect {
     ns_client: String,
     ns_server: String,
-    veth_ch: String,  // host side, facing client
-    veth_c: String,   // client namespace side
-    veth_sh: String,  // host side, facing server
-    veth_s: String,   // server namespace side
+    veth_ch: String, // host side, facing client
+    veth_c: String,  // client namespace side
+    veth_sh: String, // host side, facing server
+    veth_s: String,  // server namespace side
 }
 
 impl TestEnvRedirect {
@@ -291,34 +296,120 @@ impl TestEnvRedirect {
         run("ip", &["netns", "add", &self.ns_server]);
 
         // Client veth pair
-        run("ip", &["link", "add", &self.veth_ch, "type", "veth", "peer", "name", &self.veth_c]);
-        run("ip", &["link", "set", &self.veth_c, "netns", &self.ns_client]);
-        run("ip", &["addr", "add", &format!("{}/24", gw_client), "dev", &self.veth_ch]);
+        run(
+            "ip",
+            &[
+                "link",
+                "add",
+                &self.veth_ch,
+                "type",
+                "veth",
+                "peer",
+                "name",
+                &self.veth_c,
+            ],
+        );
+        run(
+            "ip",
+            &["link", "set", &self.veth_c, "netns", &self.ns_client],
+        );
+        run(
+            "ip",
+            &[
+                "addr",
+                "add",
+                &format!("{}/24", gw_client),
+                "dev",
+                &self.veth_ch,
+            ],
+        );
         run("ip", &["link", "set", &self.veth_ch, "up"]);
 
-        run_in_ns(&self.ns_client, &["ip", "addr", "add", &format!("{}/24", client_ip), "dev", &self.veth_c]);
+        run_in_ns(
+            &self.ns_client,
+            &[
+                "ip",
+                "addr",
+                "add",
+                &format!("{}/24", client_ip),
+                "dev",
+                &self.veth_c,
+            ],
+        );
         run_in_ns(&self.ns_client, &["ip", "link", "set", &self.veth_c, "up"]);
         run_in_ns(&self.ns_client, &["ip", "link", "set", "lo", "up"]);
-        run_in_ns(&self.ns_client, &["ip", "route", "add", "default", "via", gw_client]);
+        run_in_ns(
+            &self.ns_client,
+            &["ip", "route", "add", "default", "via", gw_client],
+        );
 
         // Server veth pair
-        run("ip", &["link", "add", &self.veth_sh, "type", "veth", "peer", "name", &self.veth_s]);
-        run("ip", &["link", "set", &self.veth_s, "netns", &self.ns_server]);
-        run("ip", &["addr", "add", &format!("{}/24", gw_server), "dev", &self.veth_sh]);
+        run(
+            "ip",
+            &[
+                "link",
+                "add",
+                &self.veth_sh,
+                "type",
+                "veth",
+                "peer",
+                "name",
+                &self.veth_s,
+            ],
+        );
+        run(
+            "ip",
+            &["link", "set", &self.veth_s, "netns", &self.ns_server],
+        );
+        run(
+            "ip",
+            &[
+                "addr",
+                "add",
+                &format!("{}/24", gw_server),
+                "dev",
+                &self.veth_sh,
+            ],
+        );
         run("ip", &["link", "set", &self.veth_sh, "up"]);
 
-        run_in_ns(&self.ns_server, &["ip", "addr", "add", &format!("{}/24", server_ip), "dev", &self.veth_s]);
+        run_in_ns(
+            &self.ns_server,
+            &[
+                "ip",
+                "addr",
+                "add",
+                &format!("{}/24", server_ip),
+                "dev",
+                &self.veth_s,
+            ],
+        );
         run_in_ns(&self.ns_server, &["ip", "link", "set", &self.veth_s, "up"]);
         run_in_ns(&self.ns_server, &["ip", "link", "set", "lo", "up"]);
-        run_in_ns(&self.ns_server, &["ip", "route", "add", "default", "via", gw_server]);
+        run_in_ns(
+            &self.ns_server,
+            &["ip", "route", "add", "default", "via", gw_server],
+        );
 
         run("sysctl", &["-qw", "net.ipv4.ip_forward=1"]);
 
         // Disable reverse path filtering so the kernel doesn't drop packets with
         // source IPs from the other subnet (effective rp_filter = max(all, iface))
         run("sysctl", &["-qw", "net.ipv4.conf.all.rp_filter=0"]);
-        run("sysctl", &["-qw", &format!("net.ipv4.conf.{}.rp_filter=0", &self.veth_ch)]);
-        run("sysctl", &["-qw", &format!("net.ipv4.conf.{}.rp_filter=0", &self.veth_sh)]);
+        run(
+            "sysctl",
+            &[
+                "-qw",
+                &format!("net.ipv4.conf.{}.rp_filter=0", &self.veth_ch),
+            ],
+        );
+        run(
+            "sysctl",
+            &[
+                "-qw",
+                &format!("net.ipv4.conf.{}.rp_filter=0", &self.veth_sh),
+            ],
+        );
 
         // Accept packets with local source addresses on both host-side interfaces.
         //
@@ -334,25 +425,65 @@ impl TestEnvRedirect {
         //
         // Setting accept_local=1 tells the kernel it's OK for a packet arriving
         // on veth_sh to carry a source IP that belongs to another local interface.
-        run("sysctl", &["-qw", &format!("net.ipv4.conf.{}.accept_local=1", &self.veth_ch)]);
-        run("sysctl", &["-qw", &format!("net.ipv4.conf.{}.accept_local=1", &self.veth_sh)]);
+        run(
+            "sysctl",
+            &[
+                "-qw",
+                &format!("net.ipv4.conf.{}.accept_local=1", &self.veth_ch),
+            ],
+        );
+        run(
+            "sysctl",
+            &[
+                "-qw",
+                &format!("net.ipv4.conf.{}.accept_local=1", &self.veth_sh),
+            ],
+        );
 
         // Warm up ARP
         let _ = Command::new("ip")
-            .args(["netns", "exec", &self.ns_client, "ping", "-c", "1", "-W", "2", gw_client])
+            .args([
+                "netns",
+                "exec",
+                &self.ns_client,
+                "ping",
+                "-c",
+                "1",
+                "-W",
+                "2",
+                gw_client,
+            ])
             .output();
         let _ = Command::new("ip")
-            .args(["netns", "exec", &self.ns_server, "ping", "-c", "1", "-W", "2", gw_server])
+            .args([
+                "netns",
+                "exec",
+                &self.ns_server,
+                "ping",
+                "-c",
+                "1",
+                "-W",
+                "2",
+                gw_server,
+            ])
             .output();
     }
 }
 
 impl Drop for TestEnvRedirect {
     fn drop(&mut self) {
-        let _ = Command::new("ip").args(["netns", "del", &self.ns_client]).output();
-        let _ = Command::new("ip").args(["netns", "del", &self.ns_server]).output();
-        let _ = Command::new("ip").args(["link", "del", &self.veth_ch]).output();
-        let _ = Command::new("ip").args(["link", "del", &self.veth_sh]).output();
+        let _ = Command::new("ip")
+            .args(["netns", "del", &self.ns_client])
+            .output();
+        let _ = Command::new("ip")
+            .args(["netns", "del", &self.ns_server])
+            .output();
+        let _ = Command::new("ip")
+            .args(["link", "del", &self.veth_ch])
+            .output();
+        let _ = Command::new("ip")
+            .args(["link", "del", &self.veth_sh])
+            .output();
     }
 }
 
@@ -370,7 +501,14 @@ impl TorqueProcRedirect {
     fn start(iface: &str, redirect_iface: &str, rules: &[&str]) -> Self {
         let binary = env!("CARGO_BIN_EXE_torque");
         let mut cmd = Command::new(binary);
-        cmd.args(["run", "--iface", iface, "--redirect-iface", redirect_iface, "--skb-mode"]);
+        cmd.args([
+            "run",
+            "--iface",
+            iface,
+            "--redirect-iface",
+            redirect_iface,
+            "--skb-mode",
+        ]);
         for rule in rules {
             cmd.args(["--rule", rule]);
         }
@@ -461,7 +599,13 @@ fn start_tcp_echo_server_in_ns(ns: &str, bind_ip: &str, port: u16) -> Child {
         .expect("failed to start TCP echo server")
 }
 
-fn tcp_roundtrip_from_ns(ns: &str, src_ip: &str, dst_ip: &str, dst_port: u16, payload: &str) -> (bool, String) {
+fn tcp_roundtrip_from_ns(
+    ns: &str,
+    src_ip: &str,
+    dst_ip: &str,
+    dst_port: u16,
+    payload: &str,
+) -> (bool, String) {
     let script = format!(
         "import socket,sys\n\
          s=socket.socket(socket.AF_INET,socket.SOCK_STREAM)\n\
@@ -517,10 +661,7 @@ fn udp_forward_specific_bind() {
     }
     let env = TestEnv::new("bind");
     env.setup();
-    let _torque = TorqueProc::start_skb(
-        &env.veth_xdp,
-        &["10.0.0.254:8080:10.0.0.2:80/udp"],
-    );
+    let _torque = TorqueProc::start_skb(&env.veth_xdp, &["10.0.0.254:8080:10.0.0.2:80/udp"]);
     env.warmup_arp();
 
     let server = start_udp_server(&env, TARGET_IP, 80, POSITIVE_TIMEOUT);
@@ -589,7 +730,10 @@ fn udp_proto_mismatch() {
     send_udp(&env, CLIENT_IP, GATEWAY_IP, 8080, "PROTO_MISMATCH");
 
     let (status, _output) = wait_server(server);
-    assert!(!status.success(), "server should NOT have received packet (proto mismatch)");
+    assert!(
+        !status.success(),
+        "server should NOT have received packet (proto mismatch)"
+    );
 }
 
 #[test]
@@ -606,8 +750,7 @@ fn icmp_passthrough() {
     // ICMP ping should pass through XDP (XDP_PASS for non-matching packets)
     let output = Command::new("ip")
         .args([
-            "netns", "exec", &env.ns,
-            "ping", "-c", "3", "-W", "2", GATEWAY_IP,
+            "netns", "exec", &env.ns, "ping", "-c", "3", "-W", "2", GATEWAY_IP,
         ])
         .output()
         .expect("failed to run ping");
@@ -667,18 +810,23 @@ fn redirect_udp_forward() {
     env.setup();
 
     // Rule: forward port 8080 on gateway to server 10.0.1.1:80
-    let _torque = TorqueProcRedirect::start(
-        &env.veth_ch,
-        &env.veth_sh,
-        &["8080:10.0.1.1:80/udp"],
-    );
+    let _torque = TorqueProcRedirect::start(&env.veth_ch, &env.veth_sh, &["8080:10.0.1.1:80/udp"]);
 
     let server = start_udp_server_in_ns(&env.ns_server, "10.0.1.1", 80, POSITIVE_TIMEOUT);
     thread::sleep(Duration::from_millis(200));
-    send_udp_from_ns(&env.ns_client, "10.0.0.1", "10.0.0.254", 8080, "REDIRECT_UDP");
+    send_udp_from_ns(
+        &env.ns_client,
+        "10.0.0.1",
+        "10.0.0.254",
+        8080,
+        "REDIRECT_UDP",
+    );
 
     let (status, output) = wait_server(server);
-    assert!(status.success(), "server did not receive redirected UDP packet");
+    assert!(
+        status.success(),
+        "server did not receive redirected UDP packet"
+    );
     assert_eq!(output.trim(), "REDIRECT_UDP");
 }
 
@@ -692,11 +840,7 @@ fn redirect_tcp_roundtrip() {
     env.setup();
 
     // Rule: forward port 8080 TCP to server 10.0.1.1:80
-    let _torque = TorqueProcRedirect::start(
-        &env.veth_ch,
-        &env.veth_sh,
-        &["8080:10.0.1.1:80/tcp"],
-    );
+    let _torque = TorqueProcRedirect::start(&env.veth_ch, &env.veth_sh, &["8080:10.0.1.1:80/tcp"]);
 
     let _server = start_tcp_echo_server_in_ns(&env.ns_server, "10.0.1.1", 80);
     thread::sleep(Duration::from_millis(200));
@@ -735,16 +879,21 @@ fn mgmt_show_initial_rules() {
     env.setup();
     let sock = format!("/tmp/torque_test_{}.sock", "mshow");
 
-    let _torque = TorqueProc::start_skb_with_sock(
-        &env.veth_xdp,
-        &["8080:10.0.0.2:80/udp"],
-        Some(&sock),
-    );
+    let _torque =
+        TorqueProc::start_skb_with_sock(&env.veth_xdp, &["8080:10.0.0.2:80/udp"], Some(&sock));
 
     let (ok, stdout) = torque_cmd(&["show", "--sock", &sock]);
     assert!(ok, "torque show failed");
-    assert!(stdout.contains("8080"), "expected port 8080 in output: {}", stdout);
-    assert!(stdout.contains("10.0.0.2"), "expected target addr in output: {}", stdout);
+    assert!(
+        stdout.contains("8080"),
+        "expected port 8080 in output: {}",
+        stdout
+    );
+    assert!(
+        stdout.contains("10.0.0.2"),
+        "expected target addr in output: {}",
+        stdout
+    );
     assert!(stdout.contains("UDP"), "expected UDP in output: {}", stdout);
 }
 
@@ -758,21 +907,26 @@ fn mgmt_add_and_show() {
     env.setup();
     let sock = format!("/tmp/torque_test_{}.sock", "madd");
 
-    let _torque = TorqueProc::start_skb_with_sock(
-        &env.veth_xdp,
-        &["8080:10.0.0.2:80/udp"],
-        Some(&sock),
-    );
+    let _torque =
+        TorqueProc::start_skb_with_sock(&env.veth_xdp, &["8080:10.0.0.2:80/udp"], Some(&sock));
 
     // Add a new rule
     let (ok, stdout) = torque_cmd(&["add", "9090:10.0.0.2:90/tcp", "--sock", &sock]);
     assert!(ok, "torque add failed");
-    assert!(stdout.to_lowercase().contains("added"), "expected 'added' in output: {}", stdout);
+    assert!(
+        stdout.to_lowercase().contains("added"),
+        "expected 'added' in output: {}",
+        stdout
+    );
 
     // Verify it shows up
     let (ok, stdout) = torque_cmd(&["show", "--sock", &sock]);
     assert!(ok, "torque show failed");
-    assert!(stdout.contains("9090"), "expected port 9090 in output: {}", stdout);
+    assert!(
+        stdout.contains("9090"),
+        "expected port 9090 in output: {}",
+        stdout
+    );
     assert!(stdout.contains("TCP"), "expected TCP in output: {}", stdout);
 }
 
@@ -786,21 +940,26 @@ fn mgmt_add_and_delete() {
     env.setup();
     let sock = format!("/tmp/torque_test_{}.sock", "mdel");
 
-    let _torque = TorqueProc::start_skb_with_sock(
-        &env.veth_xdp,
-        &["8080:10.0.0.2:80/udp"],
-        Some(&sock),
-    );
+    let _torque =
+        TorqueProc::start_skb_with_sock(&env.veth_xdp, &["8080:10.0.0.2:80/udp"], Some(&sock));
 
     // Delete the initial rule
     let (ok, stdout) = torque_cmd(&["del", "8080:10.0.0.2:80/udp", "--sock", &sock]);
     assert!(ok, "torque del failed");
-    assert!(stdout.to_lowercase().contains("deleted"), "expected 'deleted' in output: {}", stdout);
+    assert!(
+        stdout.to_lowercase().contains("deleted"),
+        "expected 'deleted' in output: {}",
+        stdout
+    );
 
     // Verify it's gone
     let (ok, stdout) = torque_cmd(&["show", "--sock", &sock]);
     assert!(ok, "torque show failed");
-    assert!(stdout.contains("No active rules"), "expected empty rules: {}", stdout);
+    assert!(
+        stdout.contains("No active rules"),
+        "expected empty rules: {}",
+        stdout
+    );
 }
 
 #[test]
@@ -813,11 +972,8 @@ fn mgmt_add_invalid_rule() {
     env.setup();
     let sock = format!("/tmp/torque_test_{}.sock", "mbad");
 
-    let _torque = TorqueProc::start_skb_with_sock(
-        &env.veth_xdp,
-        &["8080:10.0.0.2:80/udp"],
-        Some(&sock),
-    );
+    let _torque =
+        TorqueProc::start_skb_with_sock(&env.veth_xdp, &["8080:10.0.0.2:80/udp"], Some(&sock));
 
     // Try to add a malformed rule
     let (ok, _stdout) = torque_cmd(&["add", "not-a-rule", "--sock", &sock]);
